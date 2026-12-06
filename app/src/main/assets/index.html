@@ -86,7 +86,7 @@ function isValidYouTubeEmbedUrl(source) {
 function parseYouTubeInput(value) {
   const text = value.trim();
 
-  if (/<\\s*iframe\\b/i.test(text)) {
+  if (/<\s*iframe\b/i.test(text)) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const iframe = doc.querySelector("iframe");
     if (!iframe) return null;
