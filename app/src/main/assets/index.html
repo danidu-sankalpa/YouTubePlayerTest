@@ -9,10 +9,10 @@
 body{margin:0;padding:18px;background:#0f0f0f;color:#fff;font-family:Arial,sans-serif}
 h2{font-size:19px;margin:2px 0 16px}
 .input-label{display:block;color:#aaa;font-size:12px;margin:0 0 8px}
-input{width:100%;height:46px;border:1px solid #333;border-radius:10px;background:#1c1c1c;color:#fff;padding:0 12px;font-size:13px;outline:none}
+textarea{width:100%;min-height:112px;resize:vertical;border:1px solid #333;border-radius:10px;background:#1c1c1c;color:#fff;padding:12px;font-size:13px;line-height:1.45;outline:none}
 button{border:0;border-radius:10px;background:#e53935;color:white;font-weight:700;padding:13px 16px;font-size:14px}
 #load{width:100%;margin-top:10px}
-#player-wrap{margin-top:18px;width:100%;min-height:200px;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;display:flex;align-items:center}
+#player-wrap{margin-top:18px;width:100%;min-height:200px;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
 #player{width:100%;height:100%;min-height:200px}
 .controls{display:flex;gap:10px;margin-top:12px}
 .controls button{flex:1;background:#242424;border:1px solid #393939}
@@ -23,8 +23,8 @@ button{border:0;border-radius:10px;background:#e53935;color:white;font-weight:70
 </head>
 <body>
 <h2>YouTube Player Test</h2>
-<label class="input-label" for="videoUrl">YouTube video link</label>
-<input id="videoUrl" value="https://youtu.be/gRku7AZ63QA?si=rFl9888p-nFA5ZOm" autocomplete="off">
+<label class="input-label" for="videoUrl">YouTube link or iframe embed code</label>
+<textarea id="videoUrl" autocomplete="off" spellcheck="false">https://youtu.be/gRku7AZ63QA?si=rFl9888p-nFA5ZOm</textarea>
 <button id="load">LOAD VIDEO</button>
 
 <div id="player-wrap"><div id="player"></div></div>
@@ -33,50 +33,146 @@ button{border:0;border-radius:10px;background:#e53935;color:white;font-weight:70
   <button id="pause">PAUSE</button>
 </div>
 <div id="status">Ready to load video.</div>
-<p class="note">Test build: YouTube's official embedded player is used. Some YouTube branding and mandatory player elements may still appear and cannot be removed through supported player settings.</p>
+<p class="note">Test build: YouTube's official embedded player is used. Only valid YouTube embed URLs are accepted. YouTube branding and mandatory player elements remain controlled by YouTube.</p>
 
 <script>
 let player;
 let apiReady = false;
-let pendingVideo = "gRku7AZ63QA";
+let pendingConfig = {
+  videoId: "gRku7AZ63QA",
+  playerVars: {
+    autoplay: 0,
+    controls: 0,
+    disablekb: 1,
+    fs: 0,
+    rel: 0,
+    playsinline: 1
+  }
+};
 
-// Restrict copy/cut only in this app's own URL field.
+// Restrict copy/cut only in this app's own input field.
 // The embedded YouTube player is deliberately left untouched.
 const videoUrlInput = document.getElementById("videoUrl");
 videoUrlInput.addEventListener("copy", event => event.preventDefault());
 videoUrlInput.addEventListener("cut", event => event.preventDefault());
 videoUrlInput.addEventListener("contextmenu", event => event.preventDefault());
 
-function extractVideoId(value) {
-  try {
-    const url = new URL(value.trim());
-    if (url.hostname === "youtu.be") return url.pathname.slice(1).split("/")[0];
-    if (url.hostname.endsWith("youtube.com")) {
-      if (url.pathname === "/watch") return url.searchParams.get("v");
+const allowedEmbedParams = new Set([
+  "autoplay", "cc_load_policy", "color", "controls", "disablekb",
+  "end", "fs", "hl", "iv_load_policy", "list", "listType", "loop",
+  "modestbranding", "mute", "playlist", "playsinline", "rel", "start"
+]);
+
+function getYouTubeVideoId(url) {
+  const host = url.hostname.toLowerCase();
+  let id = null;
+
+  if (host === "youtu.be") {
+    id = url.pathname.split("/").filter(Boolean)[0] || null;
+  } else if (host === "youtube.com" || host === "www.youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com" || host === "www.youtube-nocookie.com") {
+    if (url.pathname === "/watch") {
+      id = url.searchParams.get("v");
+    } else {
       const parts = url.pathname.split("/").filter(Boolean);
-      if (["embed","shorts","live"].includes(parts[0])) return parts[1];
+      if (["embed", "shorts", "live"].includes(parts[0])) id = parts[1] || null;
     }
-  } catch (e) {}
-  return null;
+  }
+
+  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+}
+
+function parseYouTubeInput(value) {
+  const text = value.trim();
+  let sourceUrl;
+  let isEmbedCode = false;
+
+  if (/<\s*iframe\b/i.test(text)) {
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    const iframe = doc.querySelector("iframe");
+    if (!iframe) return null;
+    sourceUrl = iframe.getAttribute("src");
+    if (!sourceUrl) return null;
+    isEmbedCode = true;
+  } else {
+    sourceUrl = text;
+  }
+
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+
+    const videoId = getYouTubeVideoId(url);
+    if (!videoId) return null;
+
+    if (!isEmbedCode) {
+      return {
+        videoId,
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          rel: 0,
+          playsinline: 1
+        }
+      };
+    }
+
+    if (!url.pathname.startsWith("/embed/")) return null;
+
+    const playerVars = {};
+    for (const [key, value] of url.searchParams.entries()) {
+      if (allowedEmbedParams.has(key)) playerVars[key] = value;
+    }
+    return { videoId, playerVars };
+  } catch (e) {
+    return null;
+  }
 }
 
 function setStatus(text) {
   document.getElementById("status").textContent = text;
 }
 
-function loadVideo() {
-  const id = extractVideoId(videoUrlInput.value);
-  if (!id) {
-    setStatus("Please enter a valid YouTube video link.");
+function createPlayer(config) {
+  pendingConfig = config;
+  if (!apiReady) {
+    setStatus("YouTube player is starting...");
     return;
   }
-  pendingVideo = id;
-  if (apiReady && player) {
-    player.loadVideoById(id);
-    setStatus("Loading video: " + id);
-  } else {
-    setStatus("YouTube player is starting...");
+
+  if (player && typeof player.destroy === "function") {
+    player.destroy();
+    player = null;
   }
+
+  document.getElementById("player-wrap").innerHTML = '<div id="player"></div>';
+  const playerVars = { ...config.playerVars, enablejsapi: 1, origin: "https://appassets.androidplatform.net" };
+
+  player = new YT.Player("player", {
+    width: "100%",
+    height: "100%",
+    videoId: config.videoId,
+    playerVars,
+    events: {
+      onReady: () => setStatus("Player ready. Press PLAY."),
+      onStateChange: event => {
+        const states = { "-1":"Unstarted", "0":"Ended", "1":"Playing", "2":"Paused", "3":"Buffering", "5":"Video cued" };
+        setStatus(states[event.data] || "Player state changed");
+      },
+      onError: event => setStatus("YouTube player error: " + event.data + ". This video may not allow embedding.")
+    }
+  });
+}
+
+function loadVideo() {
+  const config = parseYouTubeInput(videoUrlInput.value);
+  if (!config) {
+    setStatus("Invalid input. Paste a YouTube link or a valid YouTube iframe embed code.");
+    return;
+  }
+  createPlayer(config);
+  setStatus("Loading video: " + config.videoId);
 }
 
 document.getElementById("load").addEventListener("click", loadVideo);
@@ -88,32 +184,8 @@ document.getElementById("pause").addEventListener("click", () => {
 });
 
 window.onYouTubeIframeAPIReady = function() {
-  player = new YT.Player("player", {
-    width: "100%",
-    height: "220",
-    videoId: pendingVideo,
-    playerVars: {
-      autoplay: 0,
-      controls: 0,
-      disablekb: 1,
-      fs: 0,
-      rel: 0,
-      playsinline: 1,
-      enablejsapi: 1,
-      origin: 'https://appassets.androidplatform.net'
-    },
-    events: {
-      onReady: () => {
-        apiReady = true;
-        setStatus("Player ready. Press PLAY.");
-      },
-      onStateChange: event => {
-        const states = { "-1":"Unstarted", "0":"Ended", "1":"Playing", "2":"Paused", "3":"Buffering", "5":"Video cued" };
-        setStatus(states[event.data] || "Player state changed");
-      },
-      onError: event => setStatus("YouTube player error: " + event.data + ". This video may not allow embedding.")
-    }
-  });
+  apiReady = true;
+  createPlayer(pendingConfig);
 };
 
 const tag = document.createElement("script");
