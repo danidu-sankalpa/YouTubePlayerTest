@@ -15,7 +15,7 @@ textarea{width:100%;min-height:150px;resize:vertical;border:1px solid #333;borde
 button{border:0;border-radius:10px;background:#e53935;color:white;font-weight:700;padding:14px 16px;font-size:14px}
 #load{width:100%;margin-top:12px}
 #player-wrap{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;margin-top:16px}
-#player{width:100%;height:100%}
+#player-wrap iframe{display:block;width:100%;height:100%;aspect-ratio:16/9;border:0}
 .controls{display:flex;gap:10px;margin-top:12px}
 .controls button{flex:1;background:#242424;border:1px solid #393939}
 .controls button.primary{background:#e53935;border:0}
@@ -46,20 +46,12 @@ button{border:0;border-radius:10px;background:#e53935;color:white;font-weight:70
 </section>
 
 <script>
-let player;
-let apiReady = false;
-let pendingConfig = null;
+let currentIframe = null;
 
 const videoUrlInput = document.getElementById("videoUrl");
 videoUrlInput.addEventListener("copy", event => event.preventDefault());
 videoUrlInput.addEventListener("cut", event => event.preventDefault());
 videoUrlInput.addEventListener("contextmenu", event => event.preventDefault());
-
-const allowedEmbedParams = new Set([
-  "autoplay", "cc_load_policy", "color", "controls", "disablekb",
-  "end", "fs", "hl", "iv_load_policy", "list", "listType", "loop",
-  "modestbranding", "mute", "playlist", "playsinline", "rel", "start"
-]);
 
 function getYouTubeVideoId(url) {
   const host = url.hostname.toLowerCase();
@@ -77,37 +69,47 @@ function getYouTubeVideoId(url) {
   return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
 }
 
+function isValidYouTubeEmbedUrl(source) {
+  try {
+    const url = new URL(source);
+    const host = url.hostname.toLowerCase();
+    const allowedHosts = ["youtube.com","www.youtube.com","m.youtube.com","youtube-nocookie.com","www.youtube-nocookie.com"];
+    return (url.protocol === "https:" || url.protocol === "http:") &&
+      allowedHosts.includes(host) &&
+      url.pathname.startsWith("/embed/") &&
+      !!getYouTubeVideoId(url);
+  } catch (e) {
+    return false;
+  }
+}
+
 function parseYouTubeInput(value) {
   const text = value.trim();
-  let sourceUrl;
-  let isEmbedCode = false;
-  if (/<\s*iframe\b/i.test(text)) {
+
+  if (/<\\s*iframe\\b/i.test(text)) {
     const doc = new DOMParser().parseFromString(text, "text/html");
     const iframe = doc.querySelector("iframe");
     if (!iframe) return null;
-    sourceUrl = iframe.getAttribute("src");
-    if (!sourceUrl) return null;
-    isEmbedCode = true;
-  } else {
-    sourceUrl = text;
+
+    const src = iframe.getAttribute("src");
+    if (!src || !isValidYouTubeEmbedUrl(src)) return null;
+
+    // Keep the supplied iframe's own attributes and URL settings intact.
+    return { iframe: iframe.cloneNode(false) };
   }
 
   try {
-    const url = new URL(sourceUrl);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const url = new URL(text);
     const videoId = getYouTubeVideoId(url);
     if (!videoId) return null;
 
-    if (!isEmbedCode) {
-      return {videoId, playerVars:{autoplay:0,controls:0,disablekb:1,fs:0,rel:0,playsinline:1}};
-    }
-    if (!url.pathname.startsWith("/embed/")) return null;
-
-    const playerVars = {};
-    for (const [key,value] of url.searchParams.entries()) {
-      if (allowedEmbedParams.has(key)) playerVars[key] = value;
-    }
-    return {videoId,playerVars};
+    const iframe = document.createElement("iframe");
+    iframe.src = "https://www.youtube.com/embed/" + videoId + "?autoplay=0&controls=0&disablekb=1&fs=0&rel=0&playsinline=1";
+    iframe.title = "YouTube video player";
+    iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+    iframe.setAttribute("allowfullscreen", "");
+    iframe.setAttribute("frameborder", "0");
+    return { iframe };
   } catch (e) {
     return null;
   }
@@ -125,68 +127,46 @@ function showPlayerPage() {
 function showInputPage() {
   document.getElementById("player-page").classList.add("hidden");
   document.getElementById("input-page").classList.remove("hidden");
-  if (player && typeof player.destroy === "function") {
-    player.destroy();
-    player = null;
-  }
-  document.getElementById("player-wrap").innerHTML = '<div id="player"></div>';
-}
-
-function createPlayer(config) {
-  pendingConfig = config;
-  if (!apiReady) {
-    setStatus("YouTube player is starting...");
-    return;
-  }
-  if (player && typeof player.destroy === "function") {
-    player.destroy();
-    player = null;
-  }
-  document.getElementById("player-wrap").innerHTML = '<div id="player"></div>';
-  const playerVars = {...config.playerVars,enablejsapi:1,origin:"https://appassets.androidplatform.net"};
-  player = new YT.Player("player", {
-    width:"100%",
-    height:"100%",
-    videoId:config.videoId,
-    playerVars,
-    events:{
-      onReady:() => setStatus("Player ready."),
-      onStateChange:event => {
-        const states={"-1":"Unstarted","0":"Ended","1":"Playing","2":"Paused","3":"Buffering","5":"Video cued"};
-        setStatus(states[event.data] || "Player state changed");
-      },
-      onError:event => setStatus("YouTube player error: "+event.data+". This video may not allow embedding.")
-    }
-  });
+  const wrap = document.getElementById("player-wrap");
+  wrap.replaceChildren();
+  currentIframe = null;
 }
 
 function loadVideo() {
   const config = parseYouTubeInput(videoUrlInput.value);
   if (!config) {
-    document.getElementById("input-status").textContent = "Invalid input. Paste a YouTube link or valid iframe embed code.";
+    document.getElementById("input-status").textContent = "Invalid input. Paste a YouTube link or valid YouTube iframe embed code.";
     document.getElementById("input-status").style.color = "#ff7777";
     return;
   }
+
   document.getElementById("input-status").textContent = "";
-  pendingConfig = config;
   showPlayerPage();
-  setStatus("Loading video...");
-  if (apiReady) createPlayer(config);
+
+  const wrap = document.getElementById("player-wrap");
+  wrap.replaceChildren();
+  currentIframe = config.iframe;
+  currentIframe.style.width = "100%";
+  currentIframe.style.height = "100%";
+  currentIframe.style.aspectRatio = "16 / 9";
+  currentIframe.style.border = "0";
+  wrap.appendChild(currentIframe);
+  setStatus("Video loaded from the supplied iframe code.");
 }
 
-document.getElementById("load").addEventListener("click",loadVideo);
-document.getElementById("play").addEventListener("click",() => {if(player) player.playVideo();});
-document.getElementById("pause").addEventListener("click",() => {if(player) player.pauseVideo();});
-document.getElementById("back").addEventListener("click",showInputPage);
+function sendPlayerCommand(command) {
+  if (!currentIframe || !currentIframe.contentWindow) return;
+  currentIframe.contentWindow.postMessage(JSON.stringify({
+    event: "command",
+    func: command,
+    args: []
+  }), "https://www.youtube.com");
+}
 
-window.onYouTubeIframeAPIReady = function() {
-  apiReady = true;
-  if (pendingConfig && !document.getElementById("player-page").classList.contains("hidden")) createPlayer(pendingConfig);
-};
-
-const tag=document.createElement("script");
-tag.src="https://www.youtube.com/iframe_api";
-document.head.appendChild(tag);
+document.getElementById("load").addEventListener("click", loadVideo);
+document.getElementById("play").addEventListener("click", () => sendPlayerCommand("playVideo"));
+document.getElementById("pause").addEventListener("click", () => sendPlayerCommand("pauseVideo"));
+document.getElementById("back").addEventListener("click", showInputPage);
 </script>
 </body>
 </html>
