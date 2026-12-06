@@ -5,6 +5,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.graphics.Color
@@ -40,14 +41,28 @@ class MainActivity : Activity() {
             settings.loadsImagesAutomatically = true
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): WebResourceResponse? {
+                    if (request.url.host == "appassets.androidplatform.net" &&
+                        request.url.path == "/assets/index.html"
+                    ) {
+                        return WebResourceResponse(
+                            "text/html",
+                            "UTF-8",
+                            assets.open("index.html")
+                        )
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
                     request: WebResourceRequest
                 ): Boolean {
                     if (!request.isForMainFrame) return false
-                    val host = request.url.host.orEmpty()
-                    return host != "appassets.androidplatform.net" &&
-                        host != "localhost"
+                    return request.url.host != "appassets.androidplatform.net"
                 }
             }
         }
@@ -63,6 +78,6 @@ class MainActivity : Activity() {
         ))
         setContentView(root)
 
-        webView.loadUrl("file:///android_asset/index.html")
+        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html")
     }
 }
