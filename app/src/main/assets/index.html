@@ -40,6 +40,13 @@ let player;
 let apiReady = false;
 let pendingVideo = "gRku7AZ63QA";
 
+// Restrict copy/cut only in this app's own URL field.
+// The embedded YouTube player is deliberately left untouched.
+const videoUrlInput = document.getElementById("videoUrl");
+videoUrlInput.addEventListener("copy", event => event.preventDefault());
+videoUrlInput.addEventListener("cut", event => event.preventDefault());
+videoUrlInput.addEventListener("contextmenu", event => event.preventDefault());
+
 function extractVideoId(value) {
   try {
     const url = new URL(value.trim());
@@ -58,7 +65,7 @@ function setStatus(text) {
 }
 
 function loadVideo() {
-  const id = extractVideoId(document.getElementById("videoUrl").value);
+  const id = extractVideoId(videoUrlInput.value);
   if (!id) {
     setStatus("Please enter a valid YouTube video link.");
     return;
