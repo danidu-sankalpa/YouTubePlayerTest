@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>YouTube Player Test</title>
+<title>YouTube Player</title>
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
@@ -13,7 +13,12 @@ html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
 </head>
 <body>
 <div id="player-wrap">
-  <iframe width="560" height="315" src="https://www.youtube.com/embed/PLXUalWfOdk?si=Trl6EYMie5wsOpCH&amp;controls=0&autoplay=1&mute=1&loop=1&controls=0&color=white&modestbranding=0&rel=0&playsinline=1&enablejsapi=1&playlist=PLXUalWfOdk" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+  <iframe
+    src="https://www.youtube.com/embed/PLXUalWfOdk?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&loop=1&playlist=PLXUalWfOdk&playsinline=1&rel=0&color=white&enablejsapi=1"
+    title="YouTube video player"
+    allow="autoplay; encrypted-media; picture-in-picture"
+    referrerpolicy="strict-origin-when-cross-origin">
+  </iframe>
 </div>
 </body>
 </html>
