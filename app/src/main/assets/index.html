@@ -117,9 +117,11 @@ function parseYouTubeInput(value) {
 
   playerVars.origin = location.origin;
   playerVars.autoplay = 0;
-  if (!url.searchParams.has("controls")) playerVars.controls = 0;
-  if (!url.searchParams.has("disablekb")) playerVars.disablekb = 1;
-  if (!url.searchParams.has("fs")) playerVars.fs = 0;
+
+  // Always hide the standard YouTube player controls.
+  playerVars.controls = 0;
+  playerVars.disablekb = 1;
+  playerVars.fs = 0;
   if (!url.searchParams.has("playsinline")) playerVars.playsinline = 1;
 
   return {
