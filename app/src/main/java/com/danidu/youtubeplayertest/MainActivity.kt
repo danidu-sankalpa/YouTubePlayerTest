@@ -2,8 +2,6 @@ package com.danidu.youtubeplayertest
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -65,18 +63,10 @@ class MainActivity : Activity() {
                 ): Boolean {
                     if (!request.isForMainFrame) return false
 
-                    // Keep the app's local page inside the WebView.
-                    if (request.url.host == "appassets.androidplatform.net") {
-                        return false
-                    }
-
-                    // Open normal external links with the device's supported app/browser.
-                    return try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.url.toString())))
-                        true
-                    } catch (e: Exception) {
-                        false
-                    }
+                    // Keep normal web links inside this WebView.
+                    // Block non-web schemes from launching another app.
+                    val scheme = request.url.scheme?.lowercase()
+                    return scheme != "http" && scheme != "https"
                 }
             }
         }
