@@ -286,12 +286,10 @@ private fun TutorialScreen(
                 Modifier
                     .align(Alignment.Center)
                     .size(fullscreenWidth, fullscreenHeight)
-                    .clip(RoundedCornerShape(0.dp))
             } else {
                 Modifier
                     .offset(x = 16.dp, y = 74.dp)
                     .size(normalWidth, normalHeight)
-                    .clip(RoundedCornerShape(20.dp))
             },
             factory = { viewContext ->
                 val html = viewContext.assets.open("player.html")
@@ -303,7 +301,9 @@ private fun TutorialScreen(
                     resumeTimers()
                     webViewHolder[0] = this
                     setBackgroundColor(AndroidColor.BLACK)
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    isLongClickable = false
+                    isHapticFeedbackEnabled = false
+                    setOnLongClickListener { true }   // no copy / select-all menu
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     settings.javaScriptEnabled = true
