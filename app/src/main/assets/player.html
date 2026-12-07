@@ -25,6 +25,7 @@
     display:flex; align-items:center; justify-content:center; }
   .cover.hide { opacity:0; }
   .cover { --gap:86px; --cs:58px; --ss:38px; }
+  body.fs .cover { --gap:86px; --cs:58px; --ss:38px; }
   .cover.hide #prev, .cover.hide #next { pointer-events:none; }
   /* even when hidden, the centre button still works: tap there = play / pause */
   .cover.hide #play { pointer-events:auto; }
@@ -64,6 +65,11 @@
   button:active { transform:scale(.93); background:rgba(255,255,255,.18); }
   button svg { width:22px; height:22px; fill:currentColor; }
   #speed { min-width:56px; }
+
+  body.fs { padding:0; }
+  body.fs .wrap { max-width:none; width:min(100vw,177.7778vh); }
+  body.fs .player { border-radius:0; box-shadow:none; }
+  body.fs .controls { display:none; }
 </style>
 </head>
 <body>
