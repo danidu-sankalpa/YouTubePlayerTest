@@ -94,7 +94,6 @@
     <div class="tapfx" id="fxL">⏪ 10s</div>
     <div class="tapfx" id="fxR">10s ⏩</div>
     <iframe id="ytframe"
-      src="https://www.youtube.com/embed/__VIDEO_ID__?enablejsapi=1&controls=0&autoplay=1&mute=1&loop=1&playlist=__VIDEO_ID__&disablekb=1&fs=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3"
       title="YouTube video player" frameborder="0"
       allow="autoplay; encrypted-media; picture-in-picture"
       referrerpolicy="strict-origin-when-cross-origin"></iframe>
@@ -115,6 +114,14 @@
 </div>
 
 <script>
+  var VID = new URLSearchParams(location.search).get('v') || '';
+  if (/^[\w-]{11}$/.test(VID)) {
+    document.getElementById('ytframe').src = 'https://www.youtube.com/embed/' + VID +
+      '?enablejsapi=1&controls=0&autoplay=1&mute=1&loop=1&playlist=' + VID +
+      '&disablekb=1&fs=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&origin=' +
+      encodeURIComponent(location.origin);
+  }
+
   var SKIP = 10;
   var SPEEDS = [0.5, 1, 1.5, 2];
 
