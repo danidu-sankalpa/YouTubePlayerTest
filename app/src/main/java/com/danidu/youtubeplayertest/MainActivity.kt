@@ -9,12 +9,16 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -52,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewAssetLoader
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.min
@@ -211,6 +217,9 @@ private fun TutorialScreen(
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
     val fullscreenFlag = remember { mutableStateOf(isFullscreen) }
 
+    var pageProgress by remember { mutableStateOf(0) }
+    var pageError by remember { mutableStateOf<String?>(null) }
+
     fun applyFullscreen(enabled: Boolean) {
         activity.requestedOrientation = if (enabled) {
             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -292,10 +301,9 @@ private fun TutorialScreen(
                     .size(normalWidth, normalHeight)
             },
             factory = { viewContext ->
-                val html = viewContext.assets.open("player.html")
-                    .bufferedReader()
-                    .use { it.readText() }
-                    .replace("__VIDEO_ID__", videoId)
+                val assetLoader = WebViewAssetLoader.Builder()
+                    .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(viewContext))
+                    .build()
 
                 WebView(viewContext).apply {
                     resumeTimers()
@@ -303,16 +311,37 @@ private fun TutorialScreen(
                     setBackgroundColor(AndroidColor.BLACK)
                     isLongClickable = false
                     isHapticFeedbackEnabled = false
-                    setOnLongClickListener { true }   // no copy / select-all menu
+                    setOnLongClickListener { true }
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    settings.loadsImagesAutomatically = true
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    webChromeClient = WebChromeClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            pageProgress = newProgress
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): WebResourceResponse? {
+                            val url = request?.url ?: return null
+                            return assetLoader.shouldInterceptRequest(url)
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            if (request?.isForMainFrame == true) {
+                                pageError = "Page load වුණේ නෑ: ${error?.description}"
+                            }
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             view?.evaluateJavascript(
@@ -321,16 +350,26 @@ private fun TutorialScreen(
                             )
                         }
                     }
-                    loadDataWithBaseURL(
-                        "https://www.youtube.com",
-                        html,
-                        "text/html",
-                        "utf-8",
-                        null
-                    )
+                    loadUrl("https://appassets.androidplatform.net/assets/player.html?v=$videoId")
                 }
             }
         )
+
+        val errorText = pageError
+        if (!isFullscreen && (pageProgress < 100 || errorText != null)) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 16.dp, y = 74.dp)
+                    .size(normalWidth, normalHeight),
+                contentAlignment = Alignment.Center
+            ) {
+                if (errorText != null) {
+                    Text(errorText, color = Color(0xFFFF7777), fontSize = 12.sp)
+                } else {
+                    CircularProgressIndicator(color = Color(0xFF8B6CFF))
+                }
+            }
+        }
 
         if (!isFullscreen) {
             Row(
@@ -350,7 +389,7 @@ private fun TutorialScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Tutorial",
+                    text = "Tutorial · v1.2",
                     color = Color.White,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold
