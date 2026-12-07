@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Player</title>
+<style>
+  :root { --bg:#0b0b12; --glow:rgba(120,90,255,.45); --accent:#8b6cff; --panel:rgba(255,255,255,.06); }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; }
+  body {
+    background:radial-gradient(circle at 50% 30%,#1a1633 0%,var(--bg) 70%);
+    display:flex; align-items:center; justify-content:center; padding:16px;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#fff;
+  }
+  .wrap { width:100%; max-width:900px; }
+  .player {
+    position:relative; width:100%; aspect-ratio:16/9; border-radius:20px; overflow:hidden; background:#000;
+    box-shadow:0 0 0 1px rgba(255,255,255,.08),0 20px 80px var(--glow);
+  }
+  /* Iframe is 3x taller than the frame: the video sits in the middle (no zoom),
+     and YouTube's title bar / logo / share row fall outside the visible frame. */
+  .player iframe { position:absolute; left:0; top:-100%; width:100%; height:300%; border:0; pointer-events:none; }
+  .cover { position:absolute; inset:0; z-index:4; pointer-events:none; transition:opacity .6s ease;
+    display:flex; align-items:center; justify-content:center; }
+  .cover.hide { opacity:0; }
+  .cover { --gap:86px; --cs:58px; --ss:38px; }
+  .cover.hide #prev, .cover.hide #next { pointer-events:none; }
+  /* even when hidden, the centre button still works: tap there = play / pause */
+  .cover.hide #play { pointer-events:auto; }
+  /* our three buttons sit right on top of YouTube's prev / pause / next */
+  .cover button { position:absolute; top:50%; transform:translate(-50%,-50%); min-width:0; padding:0; border-radius:50%;
+    pointer-events:auto; background:#241c4a; border:1px solid rgba(255,255,255,.12); flex-direction:column; gap:0;
+    box-shadow:0 3px 16px rgba(0,0,0,.45); }
+  .cover button:active { transform:translate(-50%,-50%) scale(.93); }
+  .cover #prev { left:calc(50% - var(--gap)); width:var(--ss); height:var(--ss); }
+  .cover #next { left:calc(50% + var(--gap)); width:var(--ss); height:var(--ss); }
+  .cover #play { left:50%; width:var(--cs); height:var(--cs); background:var(--accent); border:0; }
+  .cover #prev svg, .cover #next svg { width:34%; height:auto; }
+  .cover #play svg { width:44%; height:auto; }
+  .cover .lbl { font-size:9px; margin-top:-2px; }
+  /* double-tap skip feedback */
+  .tapfx { position:absolute; top:50%; z-index:5; transform:translateY(-50%); padding:5px 10px; border-radius:20px;
+    background:rgba(18,15,38,.45); font-weight:600; font-size:12px; opacity:0; pointer-events:none; transition:opacity .15s; }
+  .tapfx.on { opacity:.65; }
+  #fxL { left:8%; } #fxR { right:8%; }
+  .shield { position:absolute; inset:0; z-index:3; background:transparent; }
+
+  .controls {
+    margin-top:14px; padding:14px 16px 12px; border-radius:18px;
+    background:var(--panel); border:1px solid rgba(255,255,255,.08); backdrop-filter:blur(10px);
+  }
+  .progress-row { display:flex; align-items:center; gap:10px; font-size:12px; color:#c9c5e6; font-variant-numeric:tabular-nums; }
+  .bar { position:relative; flex:1; height:22px; display:flex; align-items:center; touch-action:none; cursor:pointer; }
+  .track { width:100%; height:5px; border-radius:5px; background:rgba(255,255,255,.18); position:relative; }
+  .fill { position:absolute; left:0; top:0; bottom:0; width:0%; border-radius:5px; background:linear-gradient(90deg,#6f55ff,#b49bff); }
+  .knob { position:absolute; top:50%; left:0%; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; background:#fff; box-shadow:0 0 10px var(--glow); }
+  .buttons { display:flex; align-items:center; justify-content:center; gap:10px; margin-top:8px; }
+  button {
+    border:0; background:rgba(255,255,255,.08); color:#fff; height:44px; min-width:44px; padding:0 12px;
+    border-radius:14px; font-size:14px; font-weight:600; display:flex; align-items:center; justify-content:center; gap:4px;
+    cursor:pointer; transition:background .15s, transform .1s;
+  }
+  button:active { transform:scale(.93); background:rgba(255,255,255,.18); }
+  button svg { width:22px; height:22px; fill:currentColor; }
+  #speed { min-width:56px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="player">
+    <div class="cover" id="cover">
+      <button id="prev" aria-label="Back 10s"><svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></svg><span class="lbl">10</span></button>
+      <button id="play" aria-label="Play/Pause"><svg viewBox="0 0 24 24" id="playIcon"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
+      <button id="next" aria-label="Forward 10s"><svg viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg><span class="lbl">10</span></button>
+    </div>
+    <div class="shield" id="shield"></div>
+    <div class="tapfx" id="fxL">⏪ 10s</div>
+    <div class="tapfx" id="fxR">10s ⏩</div>
+    <iframe id="ytframe"
+      src="https://www.youtube.com/embed/__VIDEO_ID__?enablejsapi=1&controls=0&autoplay=1&mute=1&loop=1&playlist=__VIDEO_ID__&disablekb=1&fs=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3"
+      title="YouTube video player" frameborder="0"
+      allow="autoplay; encrypted-media; picture-in-picture"
+      referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </div>
+
+  <div class="controls">
+    <div class="progress-row">
+      <span id="cur">0:00</span>
+      <div class="bar" id="bar">
+        <div class="track"><div class="fill" id="fill"></div><div class="knob" id="knob"></div></div>
+      </div>
+      <span id="dur">0:00</span>
+    </div>
+    <div class="buttons">
+      <button id="speed" aria-label="Speed">1x</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  var SKIP = 10;
+  var SPEEDS = [0.5, 1, 1.5, 2];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var cover = $('cover'), shield = $('shield');
+  var player, dragging = false, speedIdx = 1, unmuted = false, coverTimer, firstReveal = true;
+
+  ['click','touchstart','contextmenu'].forEach(function (ev) {
+    shield.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+  // Tap the video -> play / pause.
+  // Double-tap left / right half -> skip back / forward.
+  var lastTap = 0, tapTimer, skipUntil = 0;
+  function flashFx(id) {
+    var el = $(id); el.classList.add('on');
+    clearTimeout(el._t); el._t = setTimeout(function () { el.classList.remove('on'); }, 600);
+  }
+  function doSkip(forward) {
+    tryUnmute();
+    skipUntil = Date.now() + 1800;          // don't pop the buttons up because of this seek
+    var t = player.getCurrentTime() + (forward ? SKIP : -SKIP);
+    t = Math.max(0, Math.min(player.getDuration() || t, t));
+    player.seekTo(t, true); updateProgress();
+    flashFx(forward ? 'fxR' : 'fxL');
+  }
+  shield.addEventListener('click', function (ev) {
+    if (!player) return;
+    var now = Date.now();
+    var r = shield.getBoundingClientRect();
+    var forward = (ev.clientX - r.left) > r.width / 2;
+    if (now - lastTap < 320) {              // 2nd (or 3rd, 4th...) quick tap
+      clearTimeout(tapTimer);
+      lastTap = now;
+      doSkip(forward);
+      return;
+    }
+    lastTap = now;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(function () { $('play').onclick(); }, 320);
+  });
+
+  var tag = document.createElement('script');
+  tag.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(tag);
+
+  function fmt(t) {
+    t = Math.max(0, Math.floor(t || 0));
+    var m = Math.floor(t / 60), s = t % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  var ICON_PLAY  = '<path d="M8 5v14l11-7z"/>';
+  var ICON_PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+
+  function isPlaying() { return player.getPlayerState() === YT.PlayerState.PLAYING; }
+
+  // ---- cover helpers (hides YouTube's own overlay) ----
+  function showCover() {
+    clearTimeout(coverTimer);
+    cover.style.transition = 'opacity .12s ease';
+    cover.classList.remove('hide');
+  }
+  function hideCoverLater(ms) {
+    clearTimeout(coverTimer);
+    coverTimer = setTimeout(function () {
+      if (player && isPlaying()) {
+        cover.style.transition = 'opacity .6s ease';
+        cover.classList.add('hide');
+      }
+    }, ms);
+  }
+
+  function updateProgress() {
+    if (!player || dragging || !player.getDuration) return;
+    var d = player.getDuration() || 0, c = player.getCurrentTime() || 0;
+    var pct = d ? (c / d) * 100 : 0;
+    $('fill').style.width = pct + '%';
+    $('knob').style.left = pct + '%';
+    $('cur').textContent = fmt(c);
+    $('dur').textContent = fmt(d);
+  }
+
+  function onYouTubeIframeAPIReady() {
+    player = new YT.Player('ytframe', {
+      events: {
+        onReady: function (e) {
+          e.target.mute(); e.target.playVideo();
+          setInterval(updateProgress, 250);
+          // if autoplay got blocked, try once more
+          setTimeout(function () { if (!isPlaying()) { e.target.mute(); e.target.playVideo(); } }, 2500);
+        },
+        onStateChange: function (e) {
+          var S = YT.PlayerState;
+          var playing = e.data === S.PLAYING || e.data === S.BUFFERING;
+          $('playIcon').innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+          if (e.data === S.PLAYING) { hideCoverLater(4000); firstReveal = false; }
+          if (e.data === S.PAUSED || (e.data === S.BUFFERING && Date.now() > skipUntil)) { showCover(); }   // keep YouTube's paused UI hidden
+        }
+      }
+    });
+  }
+
+  // Wraps every button: plays sound on first press, covers YouTube's overlay,
+  // and falls back to muted playback if the browser refuses unmuted play.
+  function act(fn) {
+    return function () {
+      if (!player) return;
+      showCover();
+      fn();
+      hideCoverLater(4000);
+    };
+  }
+  function tryUnmute() {
+    if (!unmuted) { player.unMute(); player.setVolume(100); unmuted = true; }
+  }
+  function ensurePlaying() {
+    // after a play request, verify; if blocked, retry muted so it always plays
+    setTimeout(function () {
+      if (player.getPlayerState() !== YT.PlayerState.PLAYING && player.getPlayerState() !== YT.PlayerState.BUFFERING) {
+        player.mute(); unmuted = false; player.playVideo();
+      }
+    }, 900);
+  }
+
+  $('play').onclick = act(function () {
+    if (isPlaying()) {
+      player.pauseVideo();
+    } else {
+      tryUnmute();
+      player.playVideo();
+      ensurePlaying();
+    }
+  });
+  $('prev').onclick = act(function () {
+    tryUnmute();
+    player.seekTo(Math.max(0, player.getCurrentTime() - SKIP), true); updateProgress();
+  });
+  $('next').onclick = act(function () {
+    tryUnmute();
+    player.seekTo(Math.min(player.getDuration(), player.getCurrentTime() + SKIP), true); updateProgress();
+  });
+  $('speed').onclick = act(function () {
+    speedIdx = (speedIdx + 1) % SPEEDS.length;
+    player.setPlaybackRate(SPEEDS[speedIdx]);
+    $('speed').textContent = SPEEDS[speedIdx] + 'x';
+  });
+
+  // Progress bar: tap or drag
+  var bar = $('bar'), target = 0;
+  function seekFromEvent(ev) {
+    var r = bar.getBoundingClientRect();
+    var pct = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
+    $('fill').style.width = pct * 100 + '%';
+    $('knob').style.left = pct * 100 + '%';
+    var d = player.getDuration() || 0;
+    $('cur').textContent = fmt(pct * d);
+    return pct * d;
+  }
+  bar.addEventListener('pointerdown', function (ev) {
+    if (!player) return;
+    dragging = true; bar.setPointerCapture(ev.pointerId); target = seekFromEvent(ev);
+  });
+  bar.addEventListener('pointermove', function (ev) { if (dragging) target = seekFromEvent(ev); });
+  function endDrag() {
+    if (!dragging) return; dragging = false;
+    act(function () { tryUnmute(); player.seekTo(target, true); })();
+  }
+  bar.addEventListener('pointerup', endDrag);
+  bar.addEventListener('pointercancel', endDrag);
+
+</script>
+</body>
+</html>
