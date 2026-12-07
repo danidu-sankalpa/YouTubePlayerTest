@@ -12,7 +12,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -195,12 +193,11 @@ private fun TutorialScreen(
     videoId: String,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val webViewHolder = remember { mutableStateOf<WebView?>(null) }
+    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
 
     DisposableEffect(videoId) {
         onDispose {
-            webViewHolder.value?.let { webView ->
+            webViewHolder[0]?.let { webView ->
                 webView.onPause()
                 webView.pauseTimers()
                 webView.stopLoading()
@@ -208,7 +205,7 @@ private fun TutorialScreen(
                 webView.removeAllViews()
                 webView.destroy()
             }
-            webViewHolder.value = null
+            webViewHolder[0] = null
         }
     }
 
@@ -259,7 +256,7 @@ private fun TutorialScreen(
 
                     WebView(viewContext).apply {
                         resumeTimers()
-                        webViewHolder.value = this
+                        webViewHolder[0] = this
                         setBackgroundColor(AndroidColor.BLACK)
                         setLayerType(View.LAYER_TYPE_HARDWARE, null)
                         isVerticalScrollBarEnabled = false
