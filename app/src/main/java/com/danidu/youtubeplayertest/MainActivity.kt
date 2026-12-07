@@ -48,7 +48,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : ComponentActivity() {
 
@@ -259,6 +258,7 @@ private fun TutorialScreen(
                         .replace("__VIDEO_ID__", videoId)
 
                     WebView(viewContext).apply {
+                        resumeTimers()
                         webViewHolder.value = this
                         setBackgroundColor(AndroidColor.BLACK)
                         setLayerType(View.LAYER_TYPE_HARDWARE, null)
