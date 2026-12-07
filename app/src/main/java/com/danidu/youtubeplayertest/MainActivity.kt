@@ -316,7 +316,7 @@ private fun TutorialScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             view?.evaluateJavascript(
-                                "document.body.classList.toggle('fs', \${fullscreenFlag.value})",
+                                "document.body.classList.toggle('fs', ${fullscreenFlag.value})",
                                 null
                             )
                         }
