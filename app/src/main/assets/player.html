@@ -6,12 +6,14 @@
 <title>Video Player</title>
 <style>
   :root { --bg:#0b0b12; --glow:rgba(120,90,255,.45); --accent:#8b6cff; --panel:rgba(255,255,255,.06); }
-  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent;
+      -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
   /* APP MODE: the Android WebView is already a 16:9 box, so the page is only the video */
   html,body { width:100%; height:100%; overflow:hidden; background:#000; }
   body { font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:#fff; }
   .wrap { width:100%; height:100%; max-width:none; }
-  .player { position:relative; width:100%; height:100%; overflow:hidden; background:#000; border-radius:0; box-shadow:none; }
+  .player { position:relative; width:100%; height:100%; overflow:hidden; background:#000; border-radius:20px; box-shadow:none; }
+  body.fs .player { border-radius:0; }
   /* Iframe is 3x taller than the frame: the video sits in the middle (no zoom),
      and YouTube's title bar / logo / share row fall outside the visible frame. */
   .player iframe { position:absolute; left:0; top:-100%; width:100%; height:300%; border:0; pointer-events:none; }
@@ -61,6 +63,21 @@
   #speed { min-width:56px; }
 
   .controls { display:none; }
+  /* loading screen + loading progress bar */
+  .loader { position:absolute; inset:0; z-index:6; background:#000; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:10px; transition:opacity .4s ease; pointer-events:none; }
+  .loader.off { opacity:0; }
+  .spin { width:34px; height:34px; border:3px solid rgba(255,255,255,.2); border-top-color:var(--accent);
+    border-radius:50%; animation:sp .8s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .lt { font-size:12px; color:#c9c5e6; text-align:center; padding:0 16px; line-height:1.5; }
+  .loadbar { position:absolute; left:0; right:0; bottom:0; height:4px; z-index:7; background:rgba(255,255,255,.12);
+    opacity:0; transition:opacity .3s; pointer-events:none; overflow:hidden; }
+  .loadbar.on { opacity:1; }
+  .loadbar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#6f55ff,#b49bff); transition:width .3s; }
+  .loadbar.indet i { width:35%; animation:ind 1.1s ease-in-out infinite; }
+  @keyframes ind { 0% { margin-left:-35%; } 100% { margin-left:100%; } }
+
 </style>
 </head>
 <body>
@@ -72,6 +89,8 @@
       <button id="next" aria-label="Forward 10s"><svg viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg><span class="lbl">10</span></button>
     </div>
     <div class="shield" id="shield"></div>
+    <div class="loader" id="loader"><div class="spin" id="spin"></div><div class="lt" id="lt">Loading player…</div></div>
+    <div class="loadbar on indet" id="loadbar"><i id="lbfill"></i></div>
     <div class="tapfx" id="fxL">⏪ 10s</div>
     <div class="tapfx" id="fxR">10s ⏩</div>
     <iframe id="ytframe"
@@ -137,6 +156,32 @@
     tapTimer = setTimeout(function () { $('play').onclick(); }, 320);
   });
 
+
+  // ---- loading indicator ----
+  var firstPlay = false;
+  var loaderEl = $('loader'), lt = $('lt'), loadBarEl = $('loadbar'), lbFill = $('lbfill');
+  function loaderMsg(t) { lt.textContent = t; }
+  function setBar(on, frac) {
+    loadBarEl.classList.toggle('on', on);
+    if (frac > 0.01) { loadBarEl.classList.remove('indet'); lbFill.style.width = (frac * 100) + '%'; }
+    else { loadBarEl.classList.add('indet'); lbFill.style.width = ''; }
+  }
+  function showError(msg) {
+    firstPlay = false;
+    loaderEl.classList.remove('off');
+    $('spin').style.display = 'none';
+    loadBarEl.classList.remove('on');
+    loaderMsg(msg);
+  }
+  function tickLoad() {
+    if (!player || !player.getVideoLoadedFraction) return;
+    var st = player.getPlayerState();
+    if (!firstPlay || st === YT.PlayerState.BUFFERING) setBar(true, player.getVideoLoadedFraction());
+    else setBar(false, 0);
+  }
+  // YouTube API never arrived (no internet / blocked)
+  setTimeout(function () { if (!player) showError('YouTube player load වුණේ නෑ. Internet එක බලන්න.'); }, 12000);
+
   var tag = document.createElement('script');
   tag.src = 'https://www.youtube.com/iframe_api';
   document.head.appendChild(tag);
@@ -180,14 +225,19 @@
   function onYouTubeIframeAPIReady() {
     player = new YT.Player('ytframe', {
       events: {
+        onError: function (e) { showError('Video play කරන්න බැරි වුණා (error ' + e.data + ').'); },
         onReady: function (e) {
           e.target.mute(); e.target.playVideo();
           setInterval(updateProgress, 250);
+          setInterval(tickLoad, 300);
+          loaderMsg('Loading video…');
+          setTimeout(function () { if (!firstPlay) loaderMsg('Video auto-play වුණේ නෑ. Video එක tap කරන්න.'); }, 8000);
           // if autoplay got blocked, try once more
           setTimeout(function () { if (!isPlaying()) { e.target.mute(); e.target.playVideo(); } }, 2500);
         },
         onStateChange: function (e) {
           var S = YT.PlayerState;
+          if (e.data === S.PLAYING && !firstPlay) { firstPlay = true; loaderEl.classList.add('off'); }
           var playing = e.data === S.PLAYING || e.data === S.BUFFERING;
           $('playIcon').innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
           if (e.data === S.PLAYING) { hideCoverLater(4000); firstReveal = false; }
