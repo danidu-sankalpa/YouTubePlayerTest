@@ -1,12 +1,14 @@
 package com.danidu.youtubeplayertest
 
 import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -18,7 +20,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.min
 
 class MainActivity : ComponentActivity() {
 
@@ -59,8 +69,9 @@ class MainActivity : ComponentActivity() {
                 var pastedText by rememberSaveable { mutableStateOf("") }
                 var errorText by rememberSaveable { mutableStateOf("") }
                 var selectedVideoId by rememberSaveable { mutableStateOf<String?>(null) }
+                var isFullscreen by rememberSaveable { mutableStateOf(false) }
 
-                BackHandler(enabled = selectedVideoId != null) {
+                BackHandler(enabled = selectedVideoId != null && !isFullscreen) {
                     selectedVideoId = null
                 }
 
@@ -90,6 +101,8 @@ class MainActivity : ComponentActivity() {
                     } else {
                         TutorialScreen(
                             videoId = videoId,
+                            isFullscreen = isFullscreen,
+                            onFullscreenChange = { isFullscreen = it },
                             onBack = { selectedVideoId = null }
                         )
                     }
@@ -190,12 +203,61 @@ private fun LinkScreen(
 @Composable
 private fun TutorialScreen(
     videoId: String,
+    isFullscreen: Boolean,
+    onFullscreenChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    val activity = LocalContext.current as ComponentActivity
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    val fullscreenFlag = remember { mutableStateOf(isFullscreen) }
+
+    fun applyFullscreen(enabled: Boolean) {
+        activity.requestedOrientation = if (enabled) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+
+        val controller = WindowInsetsControllerCompat(
+            activity.window,
+            activity.window.decorView
+        )
+        if (enabled) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+
+        webViewHolder[0]?.evaluateJavascript(
+            "document.body.classList.toggle('fs', $enabled)",
+            null
+        )
+        onFullscreenChange(enabled)
+    }
+
+    BackHandler(enabled = isFullscreen) {
+        applyFullscreen(false)
+    }
+
+    SideEffect {
+        fullscreenFlag.value = isFullscreen
+        webViewHolder[0]?.evaluateJavascript(
+            "document.body.classList.toggle('fs', $isFullscreen)",
+            null
+        )
+    }
 
     DisposableEffect(videoId) {
         onDispose {
+            if (isFullscreen) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                WindowInsetsControllerCompat(
+                    activity.window,
+                    activity.window.decorView
+                ).show(WindowInsetsCompat.Type.systemBars())
+            }
             webViewHolder[0]?.let { webView ->
                 webView.onPause()
                 webView.pauseTimers()
@@ -208,42 +270,29 @@ private fun TutorialScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0B12))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .background(Color.Black)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                onClick = onBack,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF211B36)
-                )
-            ) {
-                Text("‹", fontSize = 25.sp, color = Color.White)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Tutorial",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        val normalWidth = maxWidth - 32.dp
+        val normalHeight = normalWidth * 9f / 16f
+        val fullscreenWidth = min(maxWidth.value, maxHeight.value * 16f / 9f).dp
+        val fullscreenHeight = fullscreenWidth * 9f / 16f
 
-        Spacer(modifier = Modifier.height(12.dp))
-
+        // One AndroidView stays in the composition in both modes.
         AndroidView(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = if (isFullscreen) {
+                Modifier
+                    .align(Alignment.Center)
+                    .size(fullscreenWidth, fullscreenHeight)
+                    .clip(RoundedCornerShape(0.dp))
+            } else {
+                Modifier
+                    .offset(x = 16.dp, y = 74.dp)
+                    .size(normalWidth, normalHeight)
+                    .clip(RoundedCornerShape(20.dp))
+            },
             factory = { viewContext ->
                 val html = viewContext.assets.open("player.html")
                     .bufferedReader()
@@ -253,7 +302,7 @@ private fun TutorialScreen(
                 WebView(viewContext).apply {
                     resumeTimers()
                     webViewHolder[0] = this
-                    setBackgroundColor(AndroidColor.rgb(11, 11, 18))
+                    setBackgroundColor(AndroidColor.BLACK)
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
@@ -263,6 +312,15 @@ private fun TutorialScreen(
                     settings.loadsImagesAutomatically = true
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                     webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            view?.evaluateJavascript(
+                                "document.body.classList.toggle('fs', \${fullscreenFlag.value})",
+                                null
+                            )
+                        }
+                    }
                     loadDataWithBaseURL(
                         "https://www.youtube.com",
                         html,
@@ -273,5 +331,60 @@ private fun TutorialScreen(
                 }
             }
         )
+
+        if (!isFullscreen) {
+            Row(
+                modifier = Modifier
+                    .offset(x = 16.dp, y = 10.dp)
+                    .height(52.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF211B36)
+                    )
+                ) {
+                    Text("‹", fontSize = 25.sp, color = Color.White)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Tutorial",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Button(
+                onClick = { applyFullscreen(true) },
+                modifier = Modifier
+                    .offset(x = 16.dp, y = 74.dp + normalHeight + 12.dp)
+                    .width(normalWidth)
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF211B36),
+                    contentColor = Color.White
+                )
+            ) {
+                Text("⛶  Full screen", fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            Button(
+                onClick = { applyFullscreen(false) },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xCC211B36),
+                    contentColor = Color.White
+                )
+            ) {
+                Text("✕", fontSize = 18.sp)
+            }
+        }
     }
 }
