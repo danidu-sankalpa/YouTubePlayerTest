@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -241,42 +240,38 @@ private fun TutorialScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val videoHeight = (maxWidth - 32.dp) * 9f / 16f
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(videoHeight + 150.dp)
-                    .clip(RoundedCornerShape(20.dp)),
-                factory = { viewContext ->
-                    val html = viewContext.assets.open("player.html")
-                        .bufferedReader()
-                        .use { it.readText() }
-                        .replace("__VIDEO_ID__", videoId)
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            factory = { viewContext ->
+                val html = viewContext.assets.open("player.html")
+                    .bufferedReader()
+                    .use { it.readText() }
+                    .replace("__VIDEO_ID__", videoId)
 
-                    WebView(viewContext).apply {
-                        resumeTimers()
-                        webViewHolder[0] = this
-                        setBackgroundColor(AndroidColor.BLACK)
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                        isVerticalScrollBarEnabled = false
-                        isHorizontalScrollBarEnabled = false
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.loadsImagesAutomatically = true
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        webChromeClient = WebChromeClient()
-                        loadDataWithBaseURL(
-                            "https://www.youtube.com",
-                            html,
-                            "text/html",
-                            "utf-8",
-                            null
-                        )
-                    }
+                WebView(viewContext).apply {
+                    resumeTimers()
+                    webViewHolder[0] = this
+                    setBackgroundColor(AndroidColor.rgb(11, 11, 18))
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    isVerticalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = false
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.loadsImagesAutomatically = true
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    webChromeClient = WebChromeClient()
+                    loadDataWithBaseURL(
+                        "https://www.youtube.com",
+                        html,
+                        "text/html",
+                        "utf-8",
+                        null
+                    )
                 }
-            )
-        }
+            }
+        )
     }
 }
